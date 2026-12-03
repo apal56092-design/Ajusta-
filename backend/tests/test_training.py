@@ -97,3 +97,49 @@ def test_training_run_cannot_be_read_by_another_owner(tmp_path):
 
     with pytest.raises(KeyError):
         store.get_run("user-two", run.id)
+
+
+
+def test_dataset_split_is_reproducible_and_keeps_duplicate_inputs_together(tmp_path):
+    store = SQLiteTrainingStore(tmp_path / "training.sqlite3")
+    dataset = store.create_dataset("user-one", "Split dataset")
+    examples = [
+        ("  Same question? ", "Answer A"),
+        ("same question?", "Answer B"),
+        ("Question two?", "Answer 2"),
+        ("Question three?", "Answer 3"),
+        ("Question four?", "Answer 4"),
+        ("Question five?", "Answer 5"),
+        ("Question six?", "Answer 6"),
+        ("Question seven?", "Answer 7"),
+        ("Question eight?", "Answer 8"),
+        ("Question nine?", "Answer 9"),
+    ]
+    for input_text, target in examples:
+        store.add_example("user-one", dataset.id, input_text, target)
+
+    first = store.split_dataset("user-one", dataset.id, seed=17)
+    second = store.split_dataset("user-one", dataset.id, seed=17)
+
+    assert first == second
+    assert set(first) == {"train", "validation", "test"}
+    assert sum(len(items) for items in first.values()) == len(examples)
+    locations = {}
+    for split_name, items in first.items():
+        for item in items:
+            normalized = " ".join(item.input_text.casefold().split())
+            locations.setdefault(normalized, set()).add(split_name)
+    assert all(len(split_names) == 1 for split_names in locations.values())
+    assert all(first[name] for name in ("train", "validation", "test"))
+
+
+def test_dataset_split_requires_three_distinct_input_groups_and_owner_scope(tmp_path):
+    store = SQLiteTrainingStore(tmp_path / "training.sqlite3")
+    dataset = store.create_dataset("user-one", "Small dataset")
+    store.add_example("user-one", dataset.id, "Repeated", "one")
+    store.add_example("user-one", dataset.id, " repeated ", "two")
+
+    with pytest.raises(ValueError, match="three distinct"):
+        store.split_dataset("user-one", dataset.id, seed=1)
+    with pytest.raises(KeyError):
+        store.split_dataset("user-two", dataset.id, seed=1)

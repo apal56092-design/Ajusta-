@@ -162,12 +162,12 @@ The target design—including Jarvis-style orchestration, broad skill discovery,
 - Multi-agent department coordination and evidence verification.
 - Durable task queue, worker, progress events, and cooperative cancellation.
 - Persistent knowledge and governed skill execution.
-- Training datasets, approval gates, and trainer adapter interface.
+- Training datasets, approval gates, trainer adapter interface, and deterministic duplicate-prompt-aware 80/10/10 splits.
 - Android async task integration.
 
 ### Next engineering milestones
 - Register and validate a real framework-specific training adapter.
-- Add train/validation/test splitting, dataset quality checks, and leakage detection.
+- Expand train/validation/test splitting with dataset quality checks, semantic near-duplicate detection, and persisted experiment manifests.
 - Add evaluation gates, checkpoint/artifact storage, versioning, rollback, and human promotion.
 - Add long-running training jobs with durable scheduling, progress, resource limits, and cancellation.
 - Complete Android training/knowledge interfaces and backend end-to-end tests.

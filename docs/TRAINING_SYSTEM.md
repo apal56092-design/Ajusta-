@@ -52,6 +52,9 @@ Training API (session required)
 - Source annotations are limited to 500 characters.
 - Training configuration is JSON-only and limited to 10 KB.
 - A minimum of two examples is required to create a run.
+- Deterministic 80/10/10 train/validation/test partitions are available for datasets with at least three distinct normalized input groups.
+- Duplicate normalized prompts (case-folded with whitespace collapsed) are kept in the same partition to reduce direct train/evaluation leakage.
+- Split assignment is reproducible for an unchanged dataset and seed; the seed is bounded to a non-negative 32-bit integer.
 - Run metrics are limited to 50 finite numeric values.
 - Raw trainer exception messages are not persisted or returned.
 
@@ -87,7 +90,11 @@ All routes require a valid authenticated user session and a configured training 
 - `GET /v1/training/datasets`
 - `GET /v1/training/datasets/{dataset_id}/examples`
 
-### Start a run
+#### Generate a reproducible dataset split
+
+The store-level `split_dataset(user_id, dataset_id, seed=0)` method returns `train`, `validation`, and `test` tuples. It rejects unknown/foreign datasets and datasets with fewer than three distinct normalized input groups. It returns example records only to the authenticated owner; callers should persist the seed and the returned example IDs in their experiment manifest when a trainer consumes the split. This split is a conservative duplicate-prompt guard, not semantic deduplication or a guarantee against every form of data leakage.
+
+## Start a run
 
 `POST /v1/training/runs`
 
@@ -145,6 +152,7 @@ A completed run means the registered adapter returned successfully and its metri
 Implemented in the core repository:
 
 - SQLite dataset, example, and run persistence.
+- Reproducible leakage-aware train/validation/test splitting with duplicate-prompt grouping.
 - Owner isolation and bounded validation.
 - Explicit approval and trusted trainer registry.
 - Authenticated dataset/run API.

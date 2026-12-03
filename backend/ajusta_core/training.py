@@ -228,6 +228,62 @@ class SQLiteTrainingStore:
             ).fetchall()
         return tuple(self._example(row) for row in rows)
 
+    def split_dataset(
+        self, user_id: str, dataset_id: str, *, seed: int = 0,
+    ) -> Mapping[str, tuple[TrainingExample, ...]]:
+        """Create a reproducible 80/10/10 split without separating duplicate prompts.
+
+        Duplicate detection is deliberately conservative: whitespace is collapsed
+        and case is folded, while punctuation and wording remain significant.
+        The split manifest is derived from stable content groups and the caller's
+        seed, so repeated calls over an unchanged dataset return the same result.
+        """
+        if not isinstance(user_id, str) or not user_id:
+            raise ValueError("user_id is required")
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 2**31 - 1:
+            raise ValueError("seed must be an integer between 0 and 2147483647")
+        with self._connect() as connection:
+            dataset = connection.execute(
+                "SELECT id FROM training_datasets WHERE id=? AND user_id=?",
+                (dataset_id, user_id),
+            ).fetchone()
+            if dataset is None:
+                raise KeyError("training dataset not found")
+        examples = self.list_examples(user_id, dataset_id)
+        groups: dict[str, list[TrainingExample]] = {}
+        for example in examples:
+            normalized = " ".join(example.input_text.casefold().split())
+            groups.setdefault(normalized, []).append(example)
+        if len(groups) < 3:
+            raise ValueError("at least three distinct input groups are required for train/validation/test")
+
+        import hashlib
+
+        ordered_groups = sorted(
+            groups.items(),
+            key=lambda item: hashlib.sha256(
+                f"{seed}:{item[0]}".encode("utf-8")
+            ).hexdigest(),
+        )
+        group_count = len(ordered_groups)
+        train_count = max(1, round(group_count * 0.8))
+        validation_count = max(1, round(group_count * 0.1))
+        if train_count + validation_count >= group_count:
+            train_count = group_count - 2
+            validation_count = 1
+        partitions: dict[str, list[TrainingExample]] = {
+            "train": [], "validation": [], "test": [],
+        }
+        for index, (_, members) in enumerate(ordered_groups):
+            split_name = (
+                "train" if index < train_count
+                else "validation" if index < train_count + validation_count
+                else "test"
+            )
+            partitions[split_name].extend(members)
+        return {name: tuple(sorted(items, key=lambda item: item.id))
+                for name, items in partitions.items()}
+
     def create_run(
         self, user_id: str, dataset_id: str, trainer_name: str,
         config: Mapping[str, object],
